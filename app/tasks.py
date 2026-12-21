@@ -58,12 +58,16 @@ class ModelManager:
             with open("app/taxonomy.json", "r") as f:
                 data = json.load(f)
                 self.formats = data.get("formats", ["Document"])
+                self.topics = data.get("topics") or ["Document"]
         except Exception as e:
             logger.warning(f"Could not load taxonomy.json, using defaults: {e}")
             self.formats = ["Document", "Invoice", "Receipt", "Paper", "Book"]
+            self.topics = ["Document"]
 
         # Pre-compute embeddings for formats (fallback axis)
         self.format_embeddings = self.embed_model.encode(self.formats, convert_to_tensor=True)
+        # Topic embeddings: used to name new directories (zero-shot, no SLM needed)
+        self.topic_embeddings = self.embed_model.encode(self.topics, convert_to_tensor=True)
         
         logger.info("Models loaded successfully.")
 
@@ -103,6 +107,17 @@ def extract_text_stream(file_path):
             yield pytesseract.image_to_string(image)
         except Exception as e:
             logger.error(f"Error reading Image: {e}")
+
+def dir_id(user_id: str, name: str) -> str:
+    return f"{user_id}:{name}"
+
+def unique_directory_name(user_id: str, base: str) -> str:
+    """Return a directory name not yet used by this user (adds ' 2', ' 3'... if taken)."""
+    name, n = base, 2
+    while directories_collection.get(ids=[dir_id(user_id, name)])["ids"]:
+        name = f"{base} {n}"
+        n += 1
+    return name
 
 @celery_app.task
 def process_document(doc_id: int, extra_tags: str = None):
@@ -210,6 +225,14 @@ def process_document(doc_id: int, extra_tags: str = None):
         
         best_category = "Document"
         slm_tags = []
+
+        # Zero-shot topic naming: closest taxonomy topic to the document embedding.
+        try:
+            doc_emb_tensor = torch.tensor(doc_embedding, dtype=torch.float32)
+            topic_scores = util.cos_sim(doc_emb_tensor, models.topic_embeddings.cpu())[0]
+            best_category = models.topics[torch.argmax(topic_scores).item()]
+        except Exception as e:
+            logger.warning(f"Topic naming failed, using default: {e}")
         
         ''' TEMPORARY BYPASS: SLM Inference is disabled for stability/speed.
         if slm_context_buffer:
@@ -248,6 +271,8 @@ def process_document(doc_id: int, extra_tags: str = None):
                 # Fallback to default
         '''
         
+        all_tags.add(best_category.lower())
+
         # 3. Final Tag Cleaning
         final_tags = []
         for tag in all_tags:
@@ -270,7 +295,8 @@ def process_document(doc_id: int, extra_tags: str = None):
         # Query directories
         dir_results = directories_collection.query(
             query_embeddings=[doc_emb_list],
-            n_results=1
+            n_results=1,
+            where={"user_id": doc.user_id}
         )
         
         if dir_results and dir_results["distances"] and len(dir_results["distances"][0]) > 0:
@@ -288,13 +314,12 @@ def process_document(doc_id: int, extra_tags: str = None):
                 logger.info(f"Merge: Document mapped to existing directory '{assigned_category}'")
             elif similarity <= 0.40:
                 # Branch: New concept
-                assigned_category = best_category
+                assigned_category = unique_directory_name(doc.user_id, best_category)
                 logger.info(f"Branch: Creating new directory '{assigned_category}' based on concept")
-                # Add new directory to Chroma
                 directories_collection.add(
-                    ids=[assigned_category],
+                    ids=[dir_id(doc.user_id, assigned_category)],
                     embeddings=[doc_emb_list],
-                    metadatas=[{"name": assigned_category}]
+                    metadatas=[{"name": assigned_category, "user_id": doc.user_id}]
                 )
             else:
                 # Middle-ground: Assign to closest, or we could strict branch. 
@@ -303,11 +328,12 @@ def process_document(doc_id: int, extra_tags: str = None):
                 logger.info(f"Assigning to moderately related directory '{assigned_category}'")
         else:
             # No directories exist yet, create the first one
+            assigned_category = unique_directory_name(doc.user_id, best_category)
             logger.info(f"First directory created: '{assigned_category}'")
             directories_collection.add(
-                ids=[assigned_category],
+                ids=[dir_id(doc.user_id, assigned_category)],
                 embeddings=[doc_emb_list],
-                metadatas=[{"name": assigned_category}]
+                metadatas=[{"name": assigned_category, "user_id": doc.user_id}]
             )
             
         # Finalize Doc in DB
@@ -322,6 +348,7 @@ def process_document(doc_id: int, extra_tags: str = None):
             embeddings=[doc_emb_list],
             metadatas=[{
                 "id": doc.id,
+                "user_id": doc.user_id,
                 "filename": doc.filename,
                 "category": assigned_category,
                 "tags": ",".join(doc.tags)

@@ -1,0 +1,19 @@
+# secrets
+.env
+
+# python
+__pycache__/
+*.pyc
+venv/
+
+# runtime data and model caches
+huggingface_cache/
+models_cache/
+chroma_data/
+uploads/
+doc_cloud.db
+
+# local tooling
+node_modules/
+.hallmark/
+.commandcode/
