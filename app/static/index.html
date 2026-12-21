@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Semantic Cloud: search your documents by meaning</title>
+  <meta name="description" content="Upload documents and find them by what they mean, not what they are called.">
+  <link rel="icon" href="data:,">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Host+Grotesk:wght@400;500&family=Atkinson+Hyperlegible+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="bar">
+    <div class="container bar-inner">
+      <a class="mark" href="/" aria-label="Semantic Cloud, home">Semantic Cloud</a>
+      <div class="bar-actions">
+        <button type="button" class="btn" id="key-toggle" aria-expanded="false" aria-controls="key-panel">API key</button>
+        <button type="button" class="btn" id="upload-btn">Upload</button>
+        <input type="file" id="file-input" multiple accept=".pdf,image/*" hidden>
+      </div>
+    </div>
+    <div class="key-panel" id="key-panel" hidden>
+      <form class="container key-form" id="key-form">
+        <label for="key-input">API key</label>
+        <input id="key-input" name="api_key" type="password" autocomplete="off" spellcheck="false" placeholder="Paste the key from your server settings">
+        <button type="submit" class="btn">Save</button>
+      </form>
+    </div>
+  </header>
+
+  <main class="container app">
+    <h1>Search your documents by meaning</h1>
+    <form class="search" id="search" role="search">
+      <label class="visually-hidden" for="q">Search</label>
+      <input id="q" name="q" type="search" autocomplete="off" placeholder="The electricity bill from March">
+      <button type="submit" class="btn btn--primary">Search</button>
+    </form>
+
+    <div class="toolbar">
+      <div class="chips" id="cats" role="group" aria-label="Filter by category"></div>
+      <p class="note" id="note" role="status" aria-live="polite"></p>
+    </div>
+
+    <section id="region" aria-label="Documents" aria-busy="false"></section>
+  </main>
+
+  <div class="drop" id="drop" hidden><p>Drop to upload</p></div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

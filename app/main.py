@@ -4,11 +4,13 @@ import json
 import logging
 import numpy as np
 from typing import List, Optional
+from fastapi.staticfiles import StaticFiles
 from fastapi import FastAPI, UploadFile, File, Form, Depends, HTTPException
 from sqlalchemy.orm import Session
 from .database import engine, get_db, Base
 from .models import Document
 from .tasks import process_document
+from .auth import get_current_user, require_admin
 from langchain_chroma import Chroma
 from .vector_store import get_embeddings_model, chroma_client
 
@@ -35,7 +37,7 @@ def get_query_embeddings():
 @app.post("/upload")
 def upload_file(
     file: UploadFile = File(...),
-    user_id: str = Form(...),
+    user_id: str = Depends(get_current_user),
     extra_tags: Optional[str] = Form(None),
     db: Session = Depends(get_db)
 ):
@@ -67,6 +69,7 @@ def upload_file(
 @app.post("/query")
 def query_documents(
     query_text: str = Form(...),
+    user_id: str = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
     """
@@ -87,7 +90,9 @@ def query_documents(
         # 3. LangChain Prompt-based Retrieval
         # Retrieve top 20 most similar documents using semantic similarity
         logger.info(f"LangChain Retrieval for Query: '{query_text}'")
-        docs = vectorstore.similarity_search_with_relevance_scores(query_text, k=20)
+        docs = vectorstore.similarity_search_with_relevance_scores(
+            query_text, k=20, filter={"user_id": user_id}
+        )
         
         matches = []
         for doc, score in docs:
@@ -109,8 +114,8 @@ def query_documents(
         raise HTTPException(status_code=500, detail=str(e))
 
 @app.get("/documents")
-def get_documents(db: Session = Depends(get_db)):
-    docs = db.query(Document).all()
+def get_documents(user_id: str = Depends(get_current_user), db: Session = Depends(get_db)):
+    docs = db.query(Document).filter(Document.user_id == user_id).all()
     return [
         {
             "id": d.id,
@@ -123,7 +128,7 @@ def get_documents(db: Session = Depends(get_db)):
         } for d in docs
     ]
 
-@app.delete("/reset")
+@app.delete("/reset", dependencies=[Depends(require_admin)])
 def reset_system(db: Session = Depends(get_db)):
     try:
         db.query(Document).delete()
@@ -150,3 +155,7 @@ def reset_system(db: Session = Depends(get_db)):
         return {"status": "Reset complete"}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+# Frontend: served last so API routes take precedence.
+STATIC_DIR = os.path.join(os.path.dirname(__file__), "static")
+app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")

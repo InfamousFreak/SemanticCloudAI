@@ -1,0 +1,13 @@
+.git
+.env
+**/__pycache__/
+**/*.pyc
+venv/
+huggingface_cache/
+models_cache/
+chroma_data/
+uploads/
+doc_cloud.db
+node_modules/
+.hallmark/
+.commandcode/

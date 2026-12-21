@@ -7,7 +7,7 @@ services:
       - POSTGRES_PASSWORD=postgres
       - POSTGRES_DB=doc_cloud
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - postgres_data:/var/lib/postgresql
     healthcheck:
       test: [ "CMD-SHELL", "pg_isready -U postgres" ]
       interval: 5s
@@ -42,13 +42,15 @@ services:
       redis:
         condition: service_healthy
     environment:
-      - DATABASE_URL=postgresql://postgres:postgres@db:5432/doc_cloud
+      - DATABASE_URL=postgresql+psycopg2://postgres:postgres@db:5432/doc_cloud
       - CELERY_BROKER_URL=redis://redis:6379/0
       - HF_HOME=/app/models_cache
+      - API_KEYS=${API_KEYS}
+      - ADMIN_API_KEY=${ADMIN_API_KEY}
 
   worker:
     build: .
-    command: celery -A app.tasks worker --loglevel=info
+    command: celery -A app.tasks worker --loglevel=info --concurrency=1
     restart: unless-stopped
     volumes:
       - .:/app
@@ -61,9 +63,11 @@ services:
       redis:
         condition: service_healthy
     environment:
-      - DATABASE_URL=postgresql://postgres:postgres@db:5432/doc_cloud
+      - DATABASE_URL=postgresql+psycopg2://postgres:postgres@db:5432/doc_cloud
       - CELERY_BROKER_URL=redis://redis:6379/0
       - HF_HOME=/app/models_cache
+      - API_KEYS=${API_KEYS}
+      - ADMIN_API_KEY=${ADMIN_API_KEY}
 
 volumes:
   postgres_data:
